@@ -8,7 +8,15 @@ const runShellCommand = vi.hoisted(() => vi.fn())
 
 vi.mock('../shared/spawn.ts', () => ({ runShellCommand }))
 
-import { entryCheckName, resolveEntries, resolveOverride, runEntryCommand, selectEntries, type VerifyEntry } from './resolveEntries.ts'
+import {
+  entryCheckName,
+  resolveEntries,
+  resolveOverride,
+  runEntryCommand,
+  selectEntries,
+  skippedLocalEntries,
+  type VerifyEntry,
+} from './resolveEntries.ts'
 
 function entry(name: string): VerifyEntry {
   return { name, command: `npm run ${name}`, cwd: '.' }
@@ -82,6 +90,9 @@ describe('entryCheckName', () => {
     expect(entryCheckName('verify:lint:fix')).toBe('lint')
     expect(entryCheckName('verify:comments:fix')).toBe('comments')
   })
+  it('strips a trailing :local so a local-only script maps to its check', () => {
+    expect(entryCheckName('verify:chunk-cycles:local')).toBe('chunk-cycles')
+  })
 })
 
 describe('selectEntries (bare verifyx: verify:<name> / verify:<name>:fix pairs)', () => {
@@ -116,6 +127,40 @@ describe('selectEntries (bare verifyx: verify:<name> / verify:<name>:fix pairs)'
         .map((e) => e.name)
         .sort(),
     ).toEqual(['verify:complexity', 'verify:lint:fix'])
+  })
+})
+
+describe('selectEntries (verify:<name>:local)', () => {
+  const entries = [entry('verify:lint'), entry('verify:chunk-cycles:local')]
+
+  it('runs :local scripts when CI is unset, in both fix and check mode', () => {
+    expect(selectEntries(entries, 'fix', false).map((e) => e.name)).toEqual(['verify:lint', 'verify:chunk-cycles:local'])
+    expect(selectEntries(entries, 'check', false).map((e) => e.name)).toEqual(['verify:lint', 'verify:chunk-cycles:local'])
+  })
+
+  it('drops :local scripts when CI is set', () => {
+    expect(selectEntries(entries, 'check', true).map((e) => e.name)).toEqual(['verify:lint'])
+    expect(selectEntries(entries, 'fix', true).map((e) => e.name)).toEqual(['verify:lint'])
+  })
+
+  it('defaults to the CI env var', () => {
+    vi.stubEnv('CI', 'true')
+    try {
+      expect(selectEntries(entries, 'check').map((e) => e.name)).toEqual(['verify:lint'])
+      vi.stubEnv('CI', '')
+      expect(selectEntries(entries, 'check').map((e) => e.name)).toEqual(['verify:lint', 'verify:chunk-cycles:local'])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
+describe('skippedLocalEntries', () => {
+  const entries = [entry('verify:lint'), entry('verify:chunk-cycles:local')]
+
+  it('lists the :local scripts on CI and none locally', () => {
+    expect(skippedLocalEntries(entries, true).map((e) => e.name)).toEqual(['verify:chunk-cycles:local'])
+    expect(skippedLocalEntries(entries, false)).toEqual([])
   })
 })
 

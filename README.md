@@ -107,6 +107,23 @@ The same split works for any `verify:<name>` script, whether it overrides a buil
 }
 ```
 
+### Local-only checks
+
+Some checks are worth running locally but repeat work CI already does. Name such a script `verify:<name>:local` and `verifyx` / `verifyx all` run it locally but skip it when `CI` is set. For example, a check that runs a production build in memory to catch bundle chunk cycles is redundant on CI, which runs `npm run build` anyway, so marking it local-only stops CI building twice:
+
+```jsonc
+{
+  "scripts": {
+    "verify:chunk-cycles:local": "node ./scripts/check-chunk-cycles.mjs",
+  },
+}
+```
+
+- Skipping is keyed on the `CI` env var, not on fix/check mode, so a local `verifyx --check` still runs it.
+- The `:local` suffix isn't part of the check's name, just like `:fix`: `verify:chunk-cycles:local` is the `chunk-cycles` check.
+- On CI, `--verbose` lists each skipped script with `(local only, skipped on CI)`, so the log explains why it didn't run.
+- `:local` doesn't combine with `:fix`: there is no `verify:<name>:local:fix`.
+
 ### Tests
 
 `verifyx` runs your test suite as part of a verify run, by convention, so you don't have to wire it in as a check:
