@@ -3,16 +3,27 @@ import { color, paintRed } from '../shared/color.ts'
 import { resolveMode } from '../shared/mode.ts'
 import { installConsoleCapture, runCaptured } from '../shared/output.ts'
 import { type MeasureRecord, printMeasureTable } from './measure.ts'
-import { reportOutcomes } from './report.ts'
-import { entryCheckName, resolveEntries, resolveOverride, runEntryCommand, selectEntries, type VerifyEntry } from './resolveEntries.ts'
+import { printSkippedLocal, reportOutcomes } from './report.ts'
+import {
+  entryCheckName,
+  resolveEntries,
+  resolveOverride,
+  runEntryCommand,
+  selectEntries,
+  skippedLocalEntries,
+  type VerifyEntry,
+} from './resolveEntries.ts'
 import { resolveTestEntry, TEST_CHECK_NAME } from './tests.ts'
 
 export type RunAllOptions = { measure?: boolean; verbose?: boolean; tests?: boolean }
 
 type Task = { name: string; note?: string; run: () => Promise<boolean> }
 
-/** Build the ordered task list: every built-in (running its override script if defined), then customs, then tests. */
-function buildTasks(opts: RunAllOptions): Task[] {
+/**
+ * Build the ordered task list: every built-in (running its override script if defined), then customs, then tests.
+ * Also returns the custom `verify:<name>:local` scripts skipped because `CI` is set.
+ */
+function buildTasks(opts: RunAllOptions): { tasks: Task[]; skipped: string[] } {
   const entries = resolveEntries()
   const mode = resolveMode()
   const spawn = (entry: VerifyEntry, note: string): Task => ({
@@ -36,15 +47,18 @@ function buildTasks(opts: RunAllOptions): Task[] {
   })
 
   const builtinNames = new Set(CHECKS.map((c) => c.name))
-  for (const entry of selectEntries(entries, mode)) {
+  const isCustom = (entry: VerifyEntry): boolean => {
     const check = entryCheckName(entry.name)
-    if (builtinNames.has(check) || check === TEST_CHECK_NAME) continue
-    tasks.push(spawn(entry, 'custom'))
+    return !builtinNames.has(check) && check !== TEST_CHECK_NAME
   }
+  for (const entry of selectEntries(entries, mode).filter(isCustom)) tasks.push(spawn(entry, 'custom'))
+  const skipped = skippedLocalEntries(entries)
+    .filter(isCustom)
+    .map((entry) => entry.name)
 
   const testEntry = resolveTestEntry({ noTests: opts.tests === false })
   if (testEntry) tasks.push(spawn(testEntry, 'tests'))
-  return tasks
+  return { tasks, skipped }
 }
 
 /**
@@ -54,9 +68,10 @@ function buildTasks(opts: RunAllOptions): Task[] {
  */
 export async function runAll(opts: RunAllOptions = {}): Promise<number> {
   const loud = !!opts.verbose
-  const tasks = buildTasks(opts)
+  const { tasks, skipped } = buildTasks(opts)
 
   if (loud) {
+    printSkippedLocal(skipped)
     console.log(`Running ${tasks.length} verification(s) in parallel:`)
     for (const task of tasks) console.log(`  - ${task.name}${task.note ? color.dim(` (${task.note})`) : ''}`)
     console.log()

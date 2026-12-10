@@ -24,11 +24,28 @@ export function runEntryCommand(entry: VerifyEntry): Promise<number> {
 
 const VERIFY_PREFIX = 'verify:'
 const FIX_SUFFIX = ':fix'
+const LOCAL_SUFFIX = ':local'
 
-/** The check a `verify:*` script targets, ignoring a trailing `:fix`. `verify:lint` and `verify:lint:fix` → `lint`. */
+/**
+ * The check a `verify:*` script targets, ignoring a trailing `:fix` or `:local`. `verify:lint`, `verify:lint:fix`
+ * and `verify:lint:local` → `lint`.
+ */
 export function entryCheckName(entryName: string): string {
   const withoutPrefix = entryName.startsWith(VERIFY_PREFIX) ? entryName.slice(VERIFY_PREFIX.length) : entryName
-  return withoutPrefix.endsWith(FIX_SUFFIX) ? withoutPrefix.slice(0, -FIX_SUFFIX.length) : withoutPrefix
+  for (const suffix of [FIX_SUFFIX, LOCAL_SUFFIX]) {
+    if (withoutPrefix.endsWith(suffix)) return withoutPrefix.slice(0, -suffix.length)
+  }
+  return withoutPrefix
+}
+
+/** Whether a `verify:<name>:local` script, which runs locally but is skipped when `CI` is set. */
+function isLocalOnly(entry: VerifyEntry): boolean {
+  return entry.name.endsWith(LOCAL_SUFFIX)
+}
+
+/** The `verify:<name>:local` entries a run skips: all of them on CI, none locally. */
+export function skippedLocalEntries(entries: readonly VerifyEntry[], ci: boolean = !!process.env.CI): VerifyEntry[] {
+  return ci ? entries.filter(isLocalOnly) : []
 }
 
 /** Walk up from `startDir` to the nearest package.json. */
@@ -68,12 +85,14 @@ export function resolveEntries(cwd: string = process.cwd()): VerifyEntry[] {
 
 /**
  * Collapse `verify:<name>` / `verify:<name>:fix` pairs to one entry per check for the run mode: fix mode
- * prefers the `:fix` variant (falling back to the base), check mode uses the base only. This is what bare
- * `verifyx` runs.
+ * prefers the `:fix` variant (falling back to the base), check mode uses the base only. A `verify:<name>:local`
+ * script counts as a base, but is dropped when `ci` (keyed on the `CI` env, not the mode, so a local `--check`
+ * still runs it). This is what bare `verifyx` runs.
  */
-export function selectEntries(entries: readonly VerifyEntry[], mode: CheckMode): VerifyEntry[] {
+export function selectEntries(entries: readonly VerifyEntry[], mode: CheckMode, ci: boolean = !!process.env.CI): VerifyEntry[] {
   const byCheck = new Map<string, { base?: VerifyEntry; fix?: VerifyEntry }>()
   for (const entry of entries) {
+    if (ci && isLocalOnly(entry)) continue
     const key = entryCheckName(entry.name)
     const group = byCheck.get(key) ?? {}
     if (entry.name.endsWith(FIX_SUFFIX)) group.fix = entry

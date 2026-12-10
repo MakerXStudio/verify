@@ -9,6 +9,11 @@ export function chatty(): boolean {
   return isVerbose()
 }
 
+/** Under `--verbose`, list the `verify:<name>:local` scripts a CI run skipped, so the log explains their absence. */
+export function printSkippedLocal(names: readonly string[]): void {
+  for (const name of names) console.log(`Skipping ${name}${color.dim(' (local only, skipped on CI)')}`)
+}
+
 export type RunOutcome = { name: string; ok: boolean }
 
 /**
