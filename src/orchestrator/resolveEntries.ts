@@ -74,13 +74,22 @@ export function loadPackageScripts(cwd: string = process.cwd()): { scripts: Reco
   }
 }
 
+/** A check has one base script, so `verify:<name>` and `verify:<name>:local` can't both be defined. */
+function assertNoLocalClash(names: readonly string[]): void {
+  const defined = new Set(names)
+  const clashes = names.filter((name) => name.endsWith(LOCAL_SUFFIX) && defined.has(name.slice(0, -LOCAL_SUFFIX.length)))
+  if (clashes.length === 0) return
+  const pairs = clashes.map((local) => `${local.slice(0, -LOCAL_SUFFIX.length)} and ${local}`).join('; ')
+  throw new Error(`Both a check's base script and its :local variant are defined (${pairs}). Keep one of each pair.`)
+}
+
 /** Collect the project's `verify:*` scripts as parallelisable entries, nearest package.json wins. */
 export function resolveEntries(cwd: string = process.cwd()): VerifyEntry[] {
   const loaded = loadPackageScripts(cwd)
   if (!loaded) return []
-  return Object.keys(loaded.scripts)
-    .filter((name) => name.startsWith(VERIFY_PREFIX))
-    .map((name) => scriptEntry(name, loaded.dir))
+  const names = Object.keys(loaded.scripts).filter((name) => name.startsWith(VERIFY_PREFIX))
+  assertNoLocalClash(names)
+  return names.map((name) => scriptEntry(name, loaded.dir))
 }
 
 /**

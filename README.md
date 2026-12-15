@@ -123,6 +123,7 @@ Some checks are worth running locally but repeat work CI already does. Name such
 - The `:local` suffix isn't part of the check's name, just like `:fix`: `verify:chunk-cycles:local` is the `chunk-cycles` check.
 - On CI, `--verbose` lists each skipped script with `(local only, skipped on CI)`, so the log explains why it didn't run.
 - `:local` doesn't combine with `:fix`: there is no `verify:<name>:local:fix`.
+- A check has one base script, so defining both `verify:<name>` and `verify:<name>:local` is an error.
 - A `:local` script can override a built-in: `verify:lint:local` replaces the built-in `lint` check under `verifyx all` locally, and the built-in runs on CI.
 
 ### Tests

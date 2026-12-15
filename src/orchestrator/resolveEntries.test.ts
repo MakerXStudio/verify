@@ -64,6 +64,14 @@ describe('resolveEntries', () => {
     expect(resolveEntries(nested)[0]).toMatchObject({ command: 'pnpm run verify:a', cwd: dir })
   })
 
+  it('rejects a verify:<name> script alongside its verify:<name>:local variant', () => {
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ scripts: { 'verify:docs': 'x', 'verify:docs:local': 'y', 'verify:lint:local': 'z' } }),
+    )
+    expect(() => resolveEntries(dir)).toThrow(/verify:docs and verify:docs:local/)
+  })
+
   it('returns [] when there are no verify:* scripts', () => {
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { build: 'x' } }))
     expect(resolveEntries(dir)).toEqual([])
