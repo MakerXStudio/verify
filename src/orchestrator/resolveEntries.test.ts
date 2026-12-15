@@ -8,7 +8,15 @@ const runShellCommand = vi.hoisted(() => vi.fn())
 
 vi.mock('../shared/spawn.ts', () => ({ runShellCommand }))
 
-import { entryCheckName, resolveEntries, resolveOverride, runEntryCommand, selectEntries, type VerifyEntry } from './resolveEntries.ts'
+import {
+  entryCheckName,
+  resolveEntries,
+  resolveOverride,
+  runEntryCommand,
+  selectEntries,
+  skippedLocalEntries,
+  type VerifyEntry,
+} from './resolveEntries.ts'
 
 function entry(name: string): VerifyEntry {
   return { name, command: `npm run ${name}`, cwd: '.' }
@@ -56,6 +64,14 @@ describe('resolveEntries', () => {
     expect(resolveEntries(nested)[0]).toMatchObject({ command: 'pnpm run verify:a', cwd: dir })
   })
 
+  it('rejects a verify:<name> script alongside its verify:<name>:local variant', () => {
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ scripts: { 'verify:docs': 'x', 'verify:docs:local': 'y', 'verify:lint:local': 'z' } }),
+    )
+    expect(() => resolveEntries(dir)).toThrow(/verify:docs and verify:docs:local/)
+  })
+
   it('returns [] when there are no verify:* scripts', () => {
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { build: 'x' } }))
     expect(resolveEntries(dir)).toEqual([])
@@ -81,6 +97,9 @@ describe('entryCheckName', () => {
   it('strips a trailing :fix so a variant maps to its base check', () => {
     expect(entryCheckName('verify:lint:fix')).toBe('lint')
     expect(entryCheckName('verify:comments:fix')).toBe('comments')
+  })
+  it('strips a trailing :local so a local-only script maps to its check', () => {
+    expect(entryCheckName('verify:chunk-cycles:local')).toBe('chunk-cycles')
   })
 })
 
@@ -119,6 +138,40 @@ describe('selectEntries (bare verifyx: verify:<name> / verify:<name>:fix pairs)'
   })
 })
 
+describe('selectEntries (verify:<name>:local)', () => {
+  const entries = [entry('verify:lint'), entry('verify:chunk-cycles:local')]
+
+  it('runs :local scripts when CI is unset, in both fix and check mode', () => {
+    expect(selectEntries(entries, 'fix', false).map((e) => e.name)).toEqual(['verify:lint', 'verify:chunk-cycles:local'])
+    expect(selectEntries(entries, 'check', false).map((e) => e.name)).toEqual(['verify:lint', 'verify:chunk-cycles:local'])
+  })
+
+  it('drops :local scripts when CI is set', () => {
+    expect(selectEntries(entries, 'check', true).map((e) => e.name)).toEqual(['verify:lint'])
+    expect(selectEntries(entries, 'fix', true).map((e) => e.name)).toEqual(['verify:lint'])
+  })
+
+  it('defaults to the CI env var', () => {
+    vi.stubEnv('CI', 'true')
+    try {
+      expect(selectEntries(entries, 'check').map((e) => e.name)).toEqual(['verify:lint'])
+      vi.stubEnv('CI', '')
+      expect(selectEntries(entries, 'check').map((e) => e.name)).toEqual(['verify:lint', 'verify:chunk-cycles:local'])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
+describe('skippedLocalEntries', () => {
+  const entries = [entry('verify:lint'), entry('verify:chunk-cycles:local')]
+
+  it('lists the :local scripts on CI and none locally', () => {
+    expect(skippedLocalEntries(entries, true).map((e) => e.name)).toEqual(['verify:chunk-cycles:local'])
+    expect(skippedLocalEntries(entries, false)).toEqual([])
+  })
+})
+
 describe('resolveOverride (verifyx all per-check override)', () => {
   const entries = [entry('verify:lint'), entry('verify:lint:fix'), entry('verify:complexity')]
 
@@ -129,6 +182,14 @@ describe('resolveOverride (verifyx all per-check override)', () => {
 
   it('falls back to the base when there is no :fix variant', () => {
     expect(resolveOverride(entries, 'complexity', 'fix')?.name).toBe('verify:complexity')
+  })
+
+  it('uses a verify:<check>:local script as the base override locally, and the built-in on CI', () => {
+    const local = [entry('verify:lint:local')]
+    expect(resolveOverride(local, 'lint', 'check', false)?.name).toBe('verify:lint:local')
+    expect(resolveOverride(local, 'lint', 'fix', false)?.name).toBe('verify:lint:local')
+    expect(resolveOverride(local, 'lint', 'check', true)).toBeUndefined()
+    expect(resolveOverride(local, 'lint', 'fix', true)).toBeUndefined()
   })
 
   it('returns undefined when no override is defined (built-in is used)', () => {

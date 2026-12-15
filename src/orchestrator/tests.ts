@@ -6,12 +6,12 @@ export const TEST_CHECK_NAME = 'test'
 export type TestsOptions = { noTests?: boolean }
 
 /**
- * Which package.json script the automatic tests step runs. Locally it prefers an explicit `verify:test`, falling back
- * to the standard `test` script. On CI it runs only `test:ci` (CI usually needs a different invocation, e.g.
+ * Which package.json script the automatic tests step runs. Locally it prefers an explicit `verify:test`, then a
+ * `verify:test:local`, falling back to the standard `test` script. On CI it runs only `test:ci` (CI usually needs a different invocation, e.g.
  * emitting junit.xml), so a plain `test` never runs there. Returns null when no applicable script exists.
  */
 export function resolveTestScript(scripts: Record<string, string>, ci: boolean): string | null {
-  const order = ci ? ['test:ci'] : ['verify:test', 'test']
+  const order = ci ? ['test:ci'] : ['verify:test', 'verify:test:local', 'test']
   return order.find((name) => name in scripts) ?? null
 }
 

@@ -12,6 +12,12 @@ describe('resolveTestScript', () => {
     expect(resolveTestScript({ test: 'vitest' }, false)).toBe('test')
   })
 
+  it('runs verify:test:local locally ahead of test, after an explicit verify:test', () => {
+    expect(resolveTestScript({ 'verify:test:local': 'vitest run', test: 'vitest' }, false)).toBe('verify:test:local')
+    expect(resolveTestScript({ 'verify:test': 'x', 'verify:test:local': 'y' }, false)).toBe('verify:test')
+    expect(resolveTestScript({ 'verify:test:local': 'y' }, true)).toBeNull()
+  })
+
   it('runs only test:ci on CI, never a plain test/verify:test', () => {
     expect(resolveTestScript({ 'verify:test': 'x', test: 'y', 'test:ci': 'vitest run --reporter=junit' }, true)).toBe('test:ci')
     expect(resolveTestScript({ 'verify:test': 'x', test: 'y' }, true)).toBeNull()
