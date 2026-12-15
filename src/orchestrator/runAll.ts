@@ -21,7 +21,7 @@ type Task = { name: string; note?: string; run: () => Promise<boolean> }
 
 /**
  * Build the ordered task list: every built-in (running its override script if defined), then customs, then tests.
- * Also returns the custom `verify:<name>:local` scripts skipped because `CI` is set.
+ * Also returns the `verify:<name>:local` scripts skipped because `CI` is set.
  */
 function buildTasks(opts: RunAllOptions): { tasks: Task[]; skipped: string[] } {
   const entries = resolveEntries()
@@ -52,9 +52,7 @@ function buildTasks(opts: RunAllOptions): { tasks: Task[]; skipped: string[] } {
     return !builtinNames.has(check) && check !== TEST_CHECK_NAME
   }
   for (const entry of selectEntries(entries, mode).filter(isCustom)) tasks.push(spawn(entry, 'custom'))
-  const skipped = skippedLocalEntries(entries)
-    .filter(isCustom)
-    .map((entry) => entry.name)
+  const skipped = skippedLocalEntries(entries).map((entry) => entry.name)
 
   const testEntry = resolveTestEntry({ noTests: opts.tests === false })
   if (testEntry) tasks.push(spawn(testEntry, 'tests'))

@@ -5,9 +5,10 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest'
 
 const runShellCommand = vi.hoisted(() => vi.fn())
+const lintDefault = vi.hoisted(() => vi.fn())
 
 vi.mock('../shared/spawn.ts', () => ({ runShellCommand, isVerbose: () => false }))
-vi.mock('../checks/registry.ts', () => ({ CHECKS: [] }))
+vi.mock('../checks/registry.ts', () => ({ CHECKS: [{ name: 'lint', runDefault: lintDefault }] }))
 
 import { runAll } from './runAll.ts'
 
@@ -21,11 +22,13 @@ beforeEach(() => {
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   log = vi.spyOn(console, 'log').mockImplementation(() => {})
   runShellCommand.mockResolvedValue(0)
+  lintDefault.mockResolvedValue({ ok: true })
 })
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
   runShellCommand.mockReset()
+  lintDefault.mockReset()
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
@@ -51,5 +54,26 @@ describe('runAll with a verify:<name>:local custom check', () => {
     vi.stubEnv('CI', 'true')
     await runAll({ tests: false })
     expect(logged()).not.toContain('chunk-cycles')
+  })
+})
+
+describe('runAll with a verify:<check>:local override of a built-in', () => {
+  beforeEach(() => {
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { 'verify:lint:local': 'z' } }))
+  })
+
+  it('runs the override instead of the built-in locally', async () => {
+    vi.stubEnv('CI', '')
+    expect(await runAll({ tests: false })).toBe(0)
+    expect(ranScripts()).toEqual(['verify:lint:local'])
+    expect(lintDefault).not.toHaveBeenCalled()
+  })
+
+  it('runs the built-in on CI and explains the skip under --verbose', async () => {
+    vi.stubEnv('CI', 'true')
+    expect(await runAll({ tests: false, verbose: true })).toBe(0)
+    expect(ranScripts()).toEqual([])
+    expect(lintDefault).toHaveBeenCalledOnce()
+    expect(logged()).toMatch(/Skipping verify:lint:local.*local only, skipped on CI/)
   })
 })

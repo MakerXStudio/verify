@@ -107,9 +107,18 @@ export function selectEntries(entries: readonly VerifyEntry[], mode: CheckMode, 
   return selected
 }
 
-/** The override script for a built-in `<checkName>` under `verifyx all`: the `:fix` variant in fix mode, else the base. */
-export function resolveOverride(entries: readonly VerifyEntry[], checkName: string, mode: CheckMode): VerifyEntry | undefined {
-  const fix = entries.find((entry) => entry.name === `${VERIFY_PREFIX}${checkName}${FIX_SUFFIX}`)
-  const base = entries.find((entry) => entry.name === `${VERIFY_PREFIX}${checkName}`)
+/**
+ * The override script for a built-in `<checkName>` under `verifyx all`: the `:fix` variant in fix mode, else the base.
+ * A `verify:<checkName>:local` script counts as the base when `ci` is unset; on CI the built-in runs instead.
+ */
+export function resolveOverride(
+  entries: readonly VerifyEntry[],
+  checkName: string,
+  mode: CheckMode,
+  ci: boolean = !!process.env.CI,
+): VerifyEntry | undefined {
+  const named = (name: string): VerifyEntry | undefined => entries.find((entry) => entry.name === name)
+  const fix = named(`${VERIFY_PREFIX}${checkName}${FIX_SUFFIX}`)
+  const base = named(`${VERIFY_PREFIX}${checkName}`) ?? (ci ? undefined : named(`${VERIFY_PREFIX}${checkName}${LOCAL_SUFFIX}`))
   return mode === 'fix' ? (fix ?? base) : base
 }

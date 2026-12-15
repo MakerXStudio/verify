@@ -176,6 +176,14 @@ describe('resolveOverride (verifyx all per-check override)', () => {
     expect(resolveOverride(entries, 'complexity', 'fix')?.name).toBe('verify:complexity')
   })
 
+  it('uses a verify:<check>:local script as the base override locally, and the built-in on CI', () => {
+    const local = [entry('verify:lint:local')]
+    expect(resolveOverride(local, 'lint', 'check', false)?.name).toBe('verify:lint:local')
+    expect(resolveOverride(local, 'lint', 'fix', false)?.name).toBe('verify:lint:local')
+    expect(resolveOverride(local, 'lint', 'check', true)).toBeUndefined()
+    expect(resolveOverride(local, 'lint', 'fix', true)).toBeUndefined()
+  })
+
   it('returns undefined when no override is defined (built-in is used)', () => {
     expect(resolveOverride(entries, 'knip', 'fix')).toBeUndefined()
     expect(resolveOverride([entry('verify:lint:fix')], 'lint', 'check')).toBeUndefined()
